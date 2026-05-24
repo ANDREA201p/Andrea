@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#080c14">
+    <meta name="format-detection" content="telephone=no">
+    <title>Pixel Neon</title>
+    <link href="https://fonts.googleapis.com/css2?family=Bungee&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,700;1,9..40,400&family=Orbitron:wght@600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <div id="email-toast" class="toast" style="display: none;">
+        <div class="toast-header">
+            <span>Nuova email da Block ID</span>
+            <button type="button" onclick="document.getElementById('email-toast').style.display='none'" aria-label="Chiudi">×</button>
+        </div>
+        <div class="toast-body">
+            Il tuo codice di verifica è: <strong id="simulated-code">0000</strong>
+        </div>
+    </div>
+
+    <div id="app-root">
+
+        <div id="menu-screen" class="screen screen-visible">
+            <div class="menu-ambient" aria-hidden="true">
+                <div class="ambient-glow glow-a"></div>
+                <div class="ambient-glow glow-b"></div>
+                <div id="menu-float-blocks" class="float-blocks"></div>
+            </div>
+            <header class="hero-brand screen-inner">
+                <h1 class="neon-logo" aria-label="Pixel Neon">
+                    <span class="neon-logo__word neon-logo__word--pixel">Pixel</span>
+                    <span class="neon-logo__word neon-logo__word--neon">Neon</span>
+                </h1>
+                <p class="hero-tagline hero-tagline--neon">Viola il sistema, cancella i blocchi e riscrivi i record</p>
+            </header>
+            <div class="menu-content screen-inner">
+                <div class="menu-buttons">
+                    <button type="button" id="btn-continue" class="menu-btn disabled" disabled title="Riprendi l'ultima partita non finita">Continua partita</button>
+                    <button type="button" id="btn-new-game" class="menu-btn menu-btn--primary">Nuova partita</button>
+                    <button type="button" id="btn-profile-toggle" class="menu-btn profile-btn">Profilo</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="register-screen" class="screen screen-hidden" style="display: none;">
+            <div class="screen-inner">
+                <h2 class="screen-heading auth-title">Block ID</h2>
+                <p class="screen-sub auth-subtitle">Crea il tuo account per sbloccare il profilo</p>
+                <form id="register-form" class="auth-form" onsubmit="return false;">
+                    <div class="input-group">
+                        <label for="auth-email">E-mail</label>
+                        <input type="email" id="auth-email" placeholder="La tua email" required>
+                    </div>
+                    <div class="input-group">
+                        <label for="auth-password">Password</label>
+                        <input type="password" id="auth-password" placeholder="Scegli una password" required>
+                    </div>
+                    <button type="submit" id="btn-send-code" class="menu-btn auth-submit-btn">Invia codice</button>
+                </form>
+                <button type="button" id="btn-register-back" class="menu-btn back-btn">Annulla</button>
+            </div>
+        </div>
+
+        <div id="verify-screen" class="screen screen-hidden" style="display: none;">
+            <div class="screen-inner">
+                <h2 class="screen-heading auth-title">Verifica</h2>
+                <p class="screen-sub auth-subtitle">Inserisci il codice a 4 cifre ricevuto via email</p>
+                <div class="auth-form">
+                    <div class="input-group">
+                        <label for="verification-code-input">Codice</label>
+                        <input type="text" id="verification-code-input" class="code-input" placeholder="0000" maxlength="4">
+                    </div>
+                    <button type="button" id="btn-confirm-code" class="menu-btn auth-submit-btn">Conferma e attiva</button>
+                </div>
+                <button type="button" id="btn-verify-back" class="menu-btn back-btn">Indietro</button>
+            </div>
+        </div>
+
+        <div id="profile-screen" class="screen screen-hidden" style="display: none;">
+            <div class="screen-inner profile-layout">
+                <h2 class="screen-heading profile-title">Profilo</h2>
+
+                <div class="profile-hero glass-card">
+                    <div class="profile-avatar-block">
+                        <div class="profile-avatar-ring">
+                            <img id="profile-avatar-img" class="profile-avatar-img" alt="Foto profilo" style="display: none;">
+                            <div id="profile-avatar-placeholder" class="profile-avatar-placeholder">?</div>
+                        </div>
+                        <button type="button" id="btn-change-avatar" class="avatar-change-btn">Cambia foto</button>
+                        <input type="file" id="avatar-input" accept="image/*" hidden>
+                    </div>
+                    <div class="profile-identity">
+                        <div id="username-view-block" class="profile-name-row">
+                            <span id="display-username" class="profile-display-name">Giocatore</span>
+                            <button type="button" id="btn-edit-username" class="text-edit-btn">Modifica</button>
+                        </div>
+                        <div id="username-edit-block" class="profile-name-edit" style="display: none;">
+                            <input type="text" id="edit-username-input" maxlength="15" placeholder="Il tuo nome...">
+                            <button type="button" id="btn-save-username" class="text-save-btn">Salva</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="profile-card glass-card">
+                    <div class="profile-stat-pill">
+                        <span class="profile-stat-label">Record personale</span>
+                        <span id="display-high-score" class="profile-stat-value">0</span>
+                    </div>
+                    <div class="editable-field-container field-spaced">
+                        <div id="bio-view-block">
+                            <div class="field-view-row">
+                                <span class="field-label">Bio</span>
+                                <button type="button" id="btn-edit-bio" class="text-edit-btn">Modifica</button>
+                            </div>
+                            <div id="display-bio" class="field-value-display bio-text"></div>
+                        </div>
+                        <div id="bio-edit-block" class="field-edit-row" style="display: none;">
+                            <textarea id="edit-bio-input" maxlength="120" rows="2" placeholder="Raccontaci qualcosa..."></textarea>
+                            <button type="button" id="btn-save-bio" class="text-save-btn">Salva</button>
+                        </div>
+                    </div>
+                    <div class="account-status-block">
+                        <p class="status-title">Block ID</p>
+                        <div class="tag-copy-row">
+                            <span id="display-user-tag" class="status-tag"></span>
+                            <button type="button" id="btn-copy-tag" class="tag-copy-btn">Copia</button>
+                        </div>
+                    </div>
+                </div>
+
+                <button type="button" id="btn-profile-close" class="menu-btn back-btn">Torna al menu</button>
+            </div>
+        </div>
+
+        <div id="game-container" class="view-panel view-hidden" style="display: none;">
+            <header>
+                <div class="header-container">
+                    <div class="header-scores">
+                        <div class="score-box">
+                            <span class="score-label">Score</span>
+                            <span id="score" class="score-num">0</span>
+                        </div>
+                        <div class="best-box">
+                            <span class="score-label">Best</span>
+                            <span id="header-best-score" class="score-num score-num--best">0</span>
+                        </div>
+                    </div>
+                    <div class="header-actions">
+                        <div id="fire-streak-container" class="fire-streak" style="display: none;">
+                            <div class="fire-visual" aria-hidden="true">
+                                <span class="fire-glow"></span>
+                                <span class="fire-core"></span>
+                                <span class="fire-flame flame-1"></span>
+                                <span class="fire-flame flame-2"></span>
+                                <span class="fire-flame flame-3"></span>
+                                <span class="fire-ember ember-1"></span>
+                                <span class="fire-ember ember-2"></span>
+                                <span class="fire-ember ember-3"></span>
+                            </div>
+                            <div class="streak-text-val"><span id="streak-val">0</span></div>
+                        </div>
+                        <button type="button" id="btn-pause" class="btn-pause" aria-label="Pausa">
+                            <span class="pause-icon-bars" aria-hidden="true"></span>
+                        </button>
+                    </div>
+                </div>
+            </header>
+
+            <div id="pause-overlay" class="pause-overlay" style="display: none;" aria-hidden="true">
+                <div class="pause-panel glass-card" role="dialog" aria-labelledby="pause-title">
+                    <h2 id="pause-title" class="pause-title">Pausa</h2>
+                    <div class="pause-menu-buttons">
+                        <button type="button" id="btn-pause-continue" class="pause-menu-btn pause-menu-btn--primary">Continua</button>
+                        <button type="button" id="btn-pause-options" class="pause-menu-btn">Opzioni</button>
+                        <button type="button" id="btn-pause-home" class="pause-menu-btn pause-menu-btn--muted">Torna alla Home</button>
+                    </div>
+                </div>
+            </div>
+            <div class="grid-wrapper">
+                <div id="oh-no-popup" class="oh-no-text" style="display: none;">Oh, no!?</div>
+                <div id="grid"></div>
+            </div>
+            <div id="pieces-container">
+                <div class="piece-slot" id="slot-0"></div>
+                <div class="piece-slot" id="slot-1"></div>
+                <div class="piece-slot" id="slot-2"></div>
+            </div>
+        </div>
+
+        <div id="game-over-screen" class="screen screen-hidden" style="display: none;">
+            <div class="game-over-backdrop" aria-hidden="true"></div>
+            <div class="screen-inner game-over-inner">
+                <div class="game-over-icon" aria-hidden="true">😔</div>
+                <h2 class="screen-heading game-over-title">Game Over</h2>
+                <p class="game-over-sub">Andrà meglio la prossima volta</p>
+                <div class="game-over-scores glass-card">
+                    <div class="go-score-block">
+                        <p class="go-label">Score</p>
+                        <span id="final-score-val" class="go-value go-value--main">0</span>
+                    </div>
+                    <div class="go-score-block">
+                        <p class="go-label">Best score</p>
+                        <span id="game-over-best-score" class="go-value go-value--best">0</span>
+                    </div>
+                </div>
+                <div class="menu-buttons game-over-buttons">
+                    <button type="button" id="btn-play-again" class="menu-btn menu-btn--success">Gioca ancora</button>
+                    <button type="button" id="btn-restart" class="menu-btn back-btn">Menu principale</button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
