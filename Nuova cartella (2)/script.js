@@ -90,11 +90,11 @@ function isMobileUI() {
 }
 
 function getClearAnimMs() {
-    return isMobileUI() ? 150 : 400;
+    return isMobileUI() ? 220 : 400;
 }
 
 function getPlaceAnimMs() {
-    return isMobileUI() ? 100 : 280;
+    return isMobileUI() ? 160 : 280;
 }
 
 function getMobileDragLift() {
@@ -252,7 +252,7 @@ function initFloatingBlocks() {
 
     const colors = ['block-orange', 'block-blue', 'block-green', 'block-yellow', 'block-red', 'block-purple'];
     const sizes = [12, 16, 20, 24, 28, 34];
-    const count = isMobileUI() ? 4 : 20;
+    const count = isMobileUI() ? 6 : 20;
 
     const frag = document.createDocumentFragment();
     for (let i = 0; i < count; i++) {
@@ -277,7 +277,7 @@ function showFireStreak(value, bump = false) {
     fireStreakContainer.classList.add('is-visible');
     if (headerContainer) headerContainer.classList.add('streak-active');
 
-    if (bump && !isMobileUI()) {
+    if (bump) {
         fireStreakContainer.classList.remove('streak-pop');
         if (streakValueElement.parentElement) {
             streakValueElement.parentElement.classList.remove('streak-num-bump');
@@ -754,11 +754,9 @@ function addScore(points) {
     if (points <= 0) return;
     score += points;
     scoreElement.textContent = score;
-    if (!isMobileUI()) {
-        scoreElement.classList.remove('score-bump');
-        void scoreElement.offsetWidth;
-        scoreElement.classList.add('score-bump');
-    }
+    scoreElement.classList.remove('score-bump');
+    void scoreElement.offsetWidth;
+    scoreElement.classList.add('score-bump');
     checkHighScoreRealtime();
 }
 
@@ -792,7 +790,6 @@ function getGridWrapper() {
 }
 
 function showScorePopup(clientX, clientY, points, variant = 'place') {
-    if (isMobileUI()) return;
     const wrap = getGridWrapper();
     if (!wrap || points <= 0) return;
     const wrapRect = wrap.getBoundingClientRect();
@@ -810,7 +807,6 @@ function showScorePopup(clientX, clientY, points, variant = 'place') {
 }
 
 function showLineClearPopup(points, streak, lineCount) {
-    if (isMobileUI()) return;
     const wrap = getGridWrapper();
     if (!gridElement || !wrap) return;
     const gridRect = gridElement.getBoundingClientRect();
@@ -837,7 +833,7 @@ function triggerStreakShake() {
     gameContainer.classList.remove('streak-shake-screen');
     void gameContainer.offsetWidth;
     gameContainer.classList.add('streak-shake-screen');
-    setTimeout(() => gameContainer.classList.remove('streak-shake-screen'), 600);
+    setTimeout(() => gameContainer.classList.remove('streak-shake-screen'), 1000);
 }
 
 function getCachedCell(r, c) {
@@ -1069,7 +1065,7 @@ async function animateAndClearLines(rows, cols) {
     }
 
     const gridWrap = getGridWrapper();
-    if (gridWrap && !isMobileUI()) gridWrap.classList.add('grid-burst');
+    if (gridWrap) gridWrap.classList.add('grid-burst');
 
     for (let i = 0; i < cellsToClear.length; i++) {
         const cell = getCachedCell(cellsToClear[i].r, cellsToClear[i].c);
@@ -1088,7 +1084,7 @@ async function animateAndClearLines(rows, cols) {
         if (cell) cell.className = 'cell';
     }
 
-    if (gridWrap && !isMobileUI()) gridWrap.classList.remove('grid-burst');
+    if (gridWrap) gridWrap.classList.remove('grid-burst');
 }
 
 // Funzioni di Supporto (Linee, Salvataggio, UI)
@@ -1258,7 +1254,7 @@ function checkHighScoreRealtime() {
         _lastSavedHighScore = score;
         localStorage.setItem('block_blast_main_profile', JSON.stringify(p));
         updateHeaderBestScore();
-        if (headerBestScoreEl && !isMobileUI()) {
+        if (headerBestScoreEl) {
             headerBestScoreEl.classList.remove('best-bump');
             void headerBestScoreEl.offsetWidth;
             headerBestScoreEl.classList.add('best-bump');
