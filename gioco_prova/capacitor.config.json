@@ -1,0 +1,11 @@
+{
+  "appId": "com.pixelneon.gioco",
+  "appName": "Pixel Neon",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}
