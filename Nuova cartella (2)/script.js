@@ -67,6 +67,14 @@ let pieceUidCounter = 0;
 let isBlockIdRegistered = localStorage.getItem('block_id_registered') === 'true';
 let currentGeneratedCode = "";
 
+// Cache DOM celle griglia per evitare querySelector ripetuti
+const cellCache = Array(GRID_SIZE).fill(null).map(() => Array(GRID_SIZE).fill(null));
+// Celle con preview attiva (per clear veloce)
+const activePreviewCells = new Set();
+// Cache isMobile per evitare accessi DOM ripetuti
+let _isMobileCached = false;
+let _isMobileDirty = true;
+
 const FADE_MS = 420;
 let isTransitioning = false;
 let isGameOver = false;
@@ -74,15 +82,19 @@ let gameOverPending = false;
 let gameOverTimer = null;
 
 function isMobileUI() {
-    return document.documentElement.classList.contains('is-mobile');
+    if (_isMobileDirty) {
+        _isMobileCached = document.documentElement.classList.contains('is-mobile');
+        _isMobileDirty = false;
+    }
+    return _isMobileCached;
 }
 
 function getClearAnimMs() {
-    return isMobileUI() ? 220 : 400;
+    return isMobileUI() ? 150 : 400;
 }
 
 function getPlaceAnimMs() {
-    return isMobileUI() ? 160 : 280;
+    return isMobileUI() ? 100 : 280;
 }
 
 function getMobileDragLift() {
@@ -231,6 +243,7 @@ function applyDeviceClasses() {
     const mobile = coarse || narrow;
     document.documentElement.classList.toggle('is-mobile', mobile);
     document.documentElement.classList.toggle('reduce-effects', mobile || window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    _isMobileDirty = true;
 }
 
 function initFloatingBlocks() {
@@ -239,34 +252,32 @@ function initFloatingBlocks() {
 
     const colors = ['block-orange', 'block-blue', 'block-green', 'block-yellow', 'block-red', 'block-purple'];
     const sizes = [12, 16, 20, 24, 28, 34];
-    const count = isMobileUI() ? 6 : 20;
+    const count = isMobileUI() ? 4 : 20;
 
+    const frag = document.createDocumentFragment();
     for (let i = 0; i < count; i++) {
         const block = document.createElement('div');
         const size = sizes[Math.floor(Math.random() * sizes.length)];
         const duration = 14 + Math.random() * 16;
-        const delay = -Math.random() * duration;
+        const dly = -Math.random() * duration;
 
         block.className = `float-block ${colors[i % colors.length]}`;
-        block.style.width = `${size}px`;
-        block.style.height = `${size}px`;
-        block.style.left = `${Math.random() * 100}%`;
-        block.style.animationDuration = `${duration}s`;
-        block.style.animationDelay = `${delay}s`;
-        container.appendChild(block);
+        block.style.cssText = `width:${size}px;height:${size}px;left:${Math.random() * 100}%;animation-duration:${duration}s;animation-delay:${dly}s`;
+        frag.appendChild(block);
     }
+    container.appendChild(frag);
 }
 
 function showFireStreak(value, bump = false) {
     if (!fireStreakContainer) return;
     if (!headerContainer) headerContainer = document.querySelector('.header-container');
-    streakValueElement.innerText = value;
+    streakValueElement.textContent = value;
     fireStreakContainer.style.display = 'flex';
     fireStreakContainer.classList.remove('extinguish');
     fireStreakContainer.classList.add('is-visible');
     if (headerContainer) headerContainer.classList.add('streak-active');
 
-    if (bump) {
+    if (bump && !isMobileUI()) {
         fireStreakContainer.classList.remove('streak-pop');
         if (streakValueElement.parentElement) {
             streakValueElement.parentElement.classList.remove('streak-num-bump');
@@ -322,21 +333,25 @@ function initMobileSupport() {
 
     document.addEventListener('contextmenu', (e) => {
         if (e.target.closest('#game-container, #pieces-container, #grid')) e.preventDefault();
-    });
+    }, { passive: false });
 
     let resizeTimer = null;
     window.addEventListener('resize', () => {
         applyDeviceClasses();
+        _cellSizeDirty = true;
+        _gridRectDirty = true;
         clearTimeout(resizeTimer);
         resizeTimer = setTimeout(() => {
             if (isPanelVisible(gameContainer)) syncTrayBlockSizes();
-        }, 120);
-    });
+        }, 200);
+    }, { passive: true });
 
     window.addEventListener('orientationchange', () => {
         applyDeviceClasses();
-        setTimeout(syncTrayBlockSizes, 280);
-    });
+        _cellSizeDirty = true;
+        _gridRectDirty = true;
+        setTimeout(syncTrayBlockSizes, 300);
+    }, { passive: true });
 }
 
 function syncTrayBlockSizes() {
@@ -354,10 +369,16 @@ function syncTrayBlockSizes() {
     document.documentElement.style.setProperty('--tray-block-size', `${size}px`);
 }
 
+let _cachedCellSize = 0;
+let _cellSizeDirty = true;
+
 function getGridCellSize() {
-    const cell = document.querySelector('#grid .cell');
+    if (!_cellSizeDirty && _cachedCellSize > 0) return _cachedCellSize;
+    const cell = cellCache[0][0] || document.querySelector('#grid .cell');
     if (!cell) return 36;
-    return Math.round(cell.getBoundingClientRect().width) || 36;
+    _cachedCellSize = Math.round(cell.getBoundingClientRect().width) || 36;
+    _cellSizeDirty = false;
+    return _cachedCellSize;
 }
 
 function applyPieceGridSize(piece, shape) {
@@ -428,8 +449,38 @@ function buildPieceElement(shape) {
     return piece;
 }
 
-/** Angolo in alto a sinistra del pezzo → cella griglia per anteprima e piazzamento */
+let _gridRect = null;
+let _gridRectDirty = true;
+
+function updateGridRect() {
+    if (_gridRectDirty && gridElement) {
+        _gridRect = gridElement.getBoundingClientRect();
+        _gridRectDirty = false;
+    }
+}
+
+function getPlacementAnchorFast(clientX, clientY, offsetX, offsetY) {
+    updateGridRect();
+    if (!_gridRect) return null;
+    const anchorX = clientX - offsetX;
+    const anchorY = clientY - offsetY;
+    const cellSize = getGridCellSize();
+    const gap = isMobileUI() ? 4 : 5;
+    const padding = isMobileUI() ? 8 : 10;
+    const localX = anchorX - _gridRect.left - padding;
+    const localY = anchorY - _gridRect.top - padding;
+    const step = cellSize + gap;
+    const col = Math.round(localX / step);
+    const row = Math.round(localY / step);
+    if (row >= 0 && row < GRID_SIZE && col >= 0 && col < GRID_SIZE) {
+        return { row, col };
+    }
+    return null;
+}
+
 function getPlacementAnchor(clientX, clientY, offsetX, offsetY) {
+    const fast = getPlacementAnchorFast(clientX, clientY, offsetX, offsetY);
+    if (fast) return fast;
     const anchorX = clientX - offsetX;
     const anchorY = clientY - offsetY;
     const elements = document.elementsFromPoint(anchorX, anchorY);
@@ -440,13 +491,6 @@ function getPlacementAnchor(clientX, clientY, offsetX, offsetY) {
                 col: parseInt(el.dataset.col, 10)
             };
         }
-    }
-    const underFinger = getGridCellFromPoint(clientX, clientY);
-    if (underFinger) {
-        return {
-            row: parseInt(underFinger.dataset.row, 10),
-            col: parseInt(underFinger.dataset.col, 10)
-        };
     }
     return null;
 }
@@ -599,9 +643,10 @@ async function startNewGame() {
     pieceUidCounter = 0;
     gridArray = Array(GRID_SIZE).fill(null).map(() => Array(GRID_SIZE).fill(0));
 
-    scoreElement.innerText = score;
+    scoreElement.textContent = score;
     updateHeaderBestScore();
     hideFireStreak();
+    _gridWrapperEl = null;
 
     const fromPanel = [gameOverScreen, menuScreen, profileScreen, gameContainer].find(isPanelVisible) || menuScreen;
     await openGameView(fromPanel);
@@ -665,20 +710,31 @@ function canPlace(matrix, row, col) {
 }
 
 function getGridCellFromPoint(clientX, clientY) {
-    const elements = document.elementsFromPoint(clientX, clientY);
-    for (const el of elements) {
-        if (el.classList && el.classList.contains('cell')) return el;
+    updateGridRect();
+    if (!_gridRect) return null;
+    const cellSize = getGridCellSize();
+    const gap = isMobileUI() ? 4 : 5;
+    const padding = isMobileUI() ? 8 : 10;
+    const localX = clientX - _gridRect.left - padding;
+    const localY = clientY - _gridRect.top - padding;
+    const step = cellSize + gap;
+    const col = Math.round(localX / step);
+    const row = Math.round(localY / step);
+    if (row >= 0 && row < GRID_SIZE && col >= 0 && col < GRID_SIZE) {
+        return getCachedCell(row, col);
     }
     return null;
 }
 
 function calcPlacementScore(shape) {
     let total = 0;
-    shape.matrix.forEach((line) => {
-        line.forEach((v) => {
-            if (v) total += BLOCK_POINTS[shape.class] || 10;
-        });
-    });
+    const pts = BLOCK_POINTS[shape.class] || 10;
+    const matrix = shape.matrix;
+    for (let r = 0; r < matrix.length; r++) {
+        for (let c = 0; c < matrix[r].length; c++) {
+            if (matrix[r][c]) total += pts;
+        }
+    }
     return total;
 }
 
@@ -697,32 +753,30 @@ function calcLineClearScore(lineCount, streak) {
 function addScore(points) {
     if (points <= 0) return;
     score += points;
-    scoreElement.innerText = score;
-    scoreElement.classList.remove('score-bump');
-    void scoreElement.offsetWidth;
-    scoreElement.classList.add('score-bump');
+    scoreElement.textContent = score;
+    if (!isMobileUI()) {
+        scoreElement.classList.remove('score-bump');
+        void scoreElement.offsetWidth;
+        scoreElement.classList.add('score-bump');
+    }
     checkHighScoreRealtime();
 }
 
 function getPlacementCenterScreen(row, col, matrix) {
-    let minR = row;
-    let maxR = row;
-    let minC = col;
-    let maxC = col;
-    matrix.forEach((line, r) => {
-        line.forEach((v, c) => {
-            if (!v) return;
-            const tr = row + r;
-            const tc = col + c;
-            minR = Math.min(minR, tr);
-            maxR = Math.max(maxR, tr);
-            minC = Math.min(minC, tc);
-            maxC = Math.max(maxC, tc);
-        });
-    });
+    let minR = row, maxR = row, minC = col, maxC = col;
+    for (let r = 0; r < matrix.length; r++) {
+        for (let c = 0; c < matrix[r].length; c++) {
+            if (!matrix[r][c]) continue;
+            const tr = row + r, tc = col + c;
+            if (tr < minR) minR = tr;
+            if (tr > maxR) maxR = tr;
+            if (tc < minC) minC = tc;
+            if (tc > maxC) maxC = tc;
+        }
+    }
     const cR = Math.floor((minR + maxR) / 2);
     const cC = Math.floor((minC + maxC) / 2);
-    const cell = document.querySelector(`[data-row="${cR}"][data-col="${cC}"]`);
+    const cell = getCachedCell(cR, cC);
     if (!cell) return null;
     const rect = cell.getBoundingClientRect();
     return {
@@ -731,8 +785,15 @@ function getPlacementCenterScreen(row, col, matrix) {
     };
 }
 
+let _gridWrapperEl = null;
+function getGridWrapper() {
+    if (!_gridWrapperEl) _gridWrapperEl = document.querySelector('.grid-wrapper');
+    return _gridWrapperEl;
+}
+
 function showScorePopup(clientX, clientY, points, variant = 'place') {
-    const wrap = document.querySelector('.grid-wrapper');
+    if (isMobileUI()) return;
+    const wrap = getGridWrapper();
     if (!wrap || points <= 0) return;
     const wrapRect = wrap.getBoundingClientRect();
     const el = document.createElement('div');
@@ -749,10 +810,10 @@ function showScorePopup(clientX, clientY, points, variant = 'place') {
 }
 
 function showLineClearPopup(points, streak, lineCount) {
-    const grid = document.getElementById('grid');
-    const wrap = document.querySelector('.grid-wrapper');
-    if (!grid || !wrap) return;
-    const gridRect = grid.getBoundingClientRect();
+    if (isMobileUI()) return;
+    const wrap = getGridWrapper();
+    if (!gridElement || !wrap) return;
+    const gridRect = gridElement.getBoundingClientRect();
     const x = gridRect.left + gridRect.width / 2;
     const y = gridRect.top + gridRect.height / 2 - 10;
     const el = document.createElement('div');
@@ -776,20 +837,25 @@ function triggerStreakShake() {
     gameContainer.classList.remove('streak-shake-screen');
     void gameContainer.offsetWidth;
     gameContainer.classList.add('streak-shake-screen');
-    setTimeout(() => gameContainer.classList.remove('streak-shake-screen'), 1000);
+    setTimeout(() => gameContainer.classList.remove('streak-shake-screen'), 600);
+}
+
+function getCachedCell(r, c) {
+    return cellCache[r][c];
 }
 
 function placePiece(shape, row, col) {
+    const placeMs = getPlaceAnimMs();
     for (let r = 0; r < shape.matrix.length; r++) {
         for (let c = 0; c < shape.matrix[r].length; c++) {
             if (shape.matrix[r][c]) {
                 const tr = row + r;
                 const tc = col + c;
                 gridArray[tr][tc] = shape.class;
-                const cell = document.querySelector(`[data-row="${tr}"][data-col="${tc}"]`);
+                const cell = getCachedCell(tr, tc);
                 if (!cell) continue;
                 cell.className = `cell ${shape.class} placed just-placed`;
-                window.setTimeout(() => cell.classList.remove('just-placed'), getPlaceAnimMs());
+                setTimeout(() => cell.classList.remove('just-placed'), placeMs);
             }
         }
     }
@@ -801,7 +867,8 @@ function updateGridPreview(matrix, row, col, valid, blockClass) {
             if (!matrix[r][c]) continue;
             const tr = row + r;
             const tc = col + c;
-            const cell = document.querySelector(`[data-row="${tr}"][data-col="${tc}"]`);
+            if (tr < 0 || tr >= GRID_SIZE || tc < 0 || tc >= GRID_SIZE) continue;
+            const cell = getCachedCell(tr, tc);
             if (!cell || cell.classList.contains('placed')) continue;
 
             const ok = valid && !gridArray[tr][tc];
@@ -811,15 +878,19 @@ function updateGridPreview(matrix, row, col, valid, blockClass) {
             } else {
                 cell.classList.add('preview-bad');
             }
+            activePreviewCells.add(cell);
         }
     }
 }
 
 function clearGridPreview() {
-    document.querySelectorAll('.cell.preview-hint').forEach((cell) => {
+    activePreviewCells.forEach((cell) => {
         cell.classList.remove('preview-hint', 'preview-bad', 'preview-fill');
-        BLOCK_COLOR_CLASSES.forEach((cls) => cell.classList.remove(cls));
+        for (let i = 0; i < BLOCK_COLOR_CLASSES.length; i++) {
+            cell.classList.remove(BLOCK_COLOR_CLASSES[i]);
+        }
     });
+    activePreviewCells.clear();
 }
 
 function refreshGridPreview(clientX, clientY, offsetX, offsetY, shape) {
@@ -835,8 +906,11 @@ function movePieceWithPointer(piece, clientX, clientY, grabRatioX, grabRatioY) {
     const offsetX = grabRatioX * rect.width;
     const offsetY = grabRatioY * rect.height;
     const lift = getMobileDragLift();
-    piece.style.left = `${clientX - offsetX}px`;
-    piece.style.top = `${clientY - offsetY - lift}px`;
+    const x = clientX - offsetX;
+    const y = clientY - offsetY - lift;
+    piece.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    piece.style.left = '0';
+    piece.style.top = '0';
     return { offsetX, offsetY };
 }
 
@@ -864,6 +938,8 @@ function setupDragAndDrop(piece, shape) {
         activePointerId = e.pointerId;
         piece.setPointerCapture(e.pointerId);
 
+        _gridRectDirty = true;
+
         const startRect = piece.getBoundingClientRect();
         grabRatioX = (e.clientX - startRect.left) / startRect.width;
         grabRatioY = (e.clientY - startRect.top) / startRect.height;
@@ -877,14 +953,7 @@ function setupDragAndDrop(piece, shape) {
         applyPieceGridSize(piece, shape);
 
         piece.classList.add('dragging', 'piece-on-cursor');
-        piece.style.position = 'fixed';
-        piece.style.margin = '0';
-        piece.style.maxWidth = 'none';
-        piece.style.maxHeight = 'none';
-        piece.style.zIndex = '10000';
-        piece.style.pointerEvents = 'none';
-        piece.style.transform = 'none';
-        piece.style.willChange = 'left, top';
+        piece.style.cssText = 'position:fixed;margin:0;max-width:none;max-height:none;z-index:10000;pointer-events:none;will-change:transform;';
 
         const pos = movePieceWithPointer(piece, e.clientX, e.clientY, grabRatioX, grabRatioY);
         dragOffsetX = pos.offsetX;
@@ -984,32 +1053,42 @@ function getLineCells(index, type) {
 }
 
 async function animateAndClearLines(rows, cols) {
-    const keys = new Set();
-    rows.forEach((ri) => getLineCells(ri, 'row').forEach(({ r, c }) => keys.add(`${r},${c}`)));
-    cols.forEach((ci) => getLineCells(ci, 'col').forEach(({ r, c }) => keys.add(`${r},${c}`)));
+    const cellsToClear = [];
+    const seen = new Set();
+    for (let i = 0; i < rows.length; i++) {
+        for (let c = 0; c < GRID_SIZE; c++) {
+            const key = rows[i] * GRID_SIZE + c;
+            if (!seen.has(key)) { seen.add(key); cellsToClear.push({ r: rows[i], c }); }
+        }
+    }
+    for (let i = 0; i < cols.length; i++) {
+        for (let r = 0; r < GRID_SIZE; r++) {
+            const key = r * GRID_SIZE + cols[i];
+            if (!seen.has(key)) { seen.add(key); cellsToClear.push({ r, c: cols[i] }); }
+        }
+    }
 
-    const gridWrap = document.querySelector('.grid-wrapper');
-    if (gridWrap) gridWrap.classList.add('grid-burst');
+    const gridWrap = getGridWrapper();
+    if (gridWrap && !isMobileUI()) gridWrap.classList.add('grid-burst');
 
-    keys.forEach((key) => {
-        const [r, c] = key.split(',').map(Number);
-        const cell = document.querySelector(`[data-row="${r}"][data-col="${c}"]`);
-        if (!cell) return;
+    for (let i = 0; i < cellsToClear.length; i++) {
+        const cell = getCachedCell(cellsToClear[i].r, cellsToClear[i].c);
+        if (!cell) continue;
         cell.classList.remove('placed');
         cell.classList.add('clearing');
-    });
+    }
 
     hapticClear();
     await delay(getClearAnimMs());
 
-    keys.forEach((key) => {
-        const [r, c] = key.split(',').map(Number);
+    for (let i = 0; i < cellsToClear.length; i++) {
+        const { r, c } = cellsToClear[i];
         gridArray[r][c] = 0;
-        const cell = document.querySelector(`[data-row="${r}"][data-col="${c}"]`);
+        const cell = getCachedCell(r, c);
         if (cell) cell.className = 'cell';
-    });
+    }
 
-    if (gridWrap) gridWrap.classList.remove('grid-burst');
+    if (gridWrap && !isMobileUI()) gridWrap.classList.remove('grid-burst');
 }
 
 // Funzioni di Supporto (Linee, Salvataggio, UI)
@@ -1095,11 +1174,13 @@ function initGlobalProfileDatabase() {
     }
 }
 
+let _lastSavedHighScore = 0;
 function updateHeaderBestScore() {
     const p = JSON.parse(localStorage.getItem('block_blast_main_profile') || '{}');
     const best = p.highScore || 0;
-    if (headerBestScoreEl) headerBestScoreEl.innerText = best;
-    if (displayHighScore) displayHighScore.innerText = best;
+    _lastSavedHighScore = best;
+    if (headerBestScoreEl) headerBestScoreEl.textContent = best;
+    if (displayHighScore) displayHighScore.textContent = best;
 }
 
 function applyAvatarToUI(avatarData) {
@@ -1170,12 +1251,14 @@ function loadProfileData() {
 }
 
 function checkHighScoreRealtime() {
+    if (score <= _lastSavedHighScore) return;
     const p = JSON.parse(localStorage.getItem('block_blast_main_profile') || '{}');
     if (score > (p.highScore || 0)) {
         p.highScore = score;
+        _lastSavedHighScore = score;
         localStorage.setItem('block_blast_main_profile', JSON.stringify(p));
         updateHeaderBestScore();
-        if (headerBestScoreEl) {
+        if (headerBestScoreEl && !isMobileUI()) {
             headerBestScoreEl.classList.remove('best-bump');
             void headerBestScoreEl.offsetWidth;
             headerBestScoreEl.classList.add('best-bump');
@@ -1226,8 +1309,9 @@ async function continueSavedGame() {
         hideFireStreak();
     }
 
-    scoreElement.innerText = score;
+    scoreElement.textContent = score;
     updateHeaderBestScore();
+    _gridWrapperEl = null;
     await openGameView(menuScreen);
     recreateSavedGrid();
     syncTrayBlockSizes();
@@ -1266,15 +1350,20 @@ async function showMainMenu() {
 
 function createGrid() {
     gridElement.innerHTML = '';
+    const frag = document.createDocumentFragment();
     for (let r = 0; r < GRID_SIZE; r++) {
         for (let c = 0; c < GRID_SIZE; c++) {
             const cell = document.createElement('div');
-            cell.classList.add('cell');
+            cell.className = 'cell';
             cell.dataset.row = r;
             cell.dataset.col = c;
-            gridElement.appendChild(cell);
+            cellCache[r][c] = cell;
+            frag.appendChild(cell);
         }
     }
+    gridElement.appendChild(frag);
+    _gridRectDirty = true;
+    _cellSizeDirty = true;
     requestAnimationFrame(syncTrayBlockSizes);
 }
 
@@ -1283,8 +1372,8 @@ function recreateSavedGrid() {
     for (let r = 0; r < GRID_SIZE; r++) {
         for (let c = 0; c < GRID_SIZE; c++) {
             if (gridArray[r][c]) {
-                const cell = document.querySelector(`[data-row="${r}"][data-col="${c}"]`);
-                cell.className = `cell ${gridArray[r][c]} placed`;
+                const cell = getCachedCell(r, c);
+                if (cell) cell.className = `cell ${gridArray[r][c]} placed`;
             }
         }
     }
